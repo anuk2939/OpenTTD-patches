@@ -1,0 +1,56 @@
+name: Build OpenTTD Patchpack Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-openttd-windows.yml'
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP/vcpkg"
+          & "$env:RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+          echo "VCPKG_ROOT=$env:RUNNER_TEMP/vcpkg" >> $env:GITHUB_ENV
+
+      - name: Configure MSVC x64 Release
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DCMAKE_INSTALL_PREFIX="$env:GITHUB_WORKSPACE/stage"
+
+      - name: Compile Release
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Install Release
+        run: cmake --install build --config Release
+
+      - name: Package ZIP
+        shell: pwsh
+        run: |
+          if (!(Test-Path stage)) { throw 'Install directory missing' }
+          Compress-Archive -Path 'stage/*' -DestinationPath 'OpenTTD-Patchpack-Windows-x64.zip' -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenTTD-Patchpack-Windows-x64
+          path: OpenTTD-Patchpack-Windows-x64.zip
+          if-no-files-found: error
