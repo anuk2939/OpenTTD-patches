@@ -1,0 +1,36 @@
+name: Audit NewGRF limits for 512-file patch
+
+on:
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Search relevant limits and usage
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          roots = [Path('src')]
+          patterns = [r'NETWORK_MAX_GRF_COUNT', r'MAX_NEWGRF', r'MAX_GRF', r'NEWGRF.*LIMIT', r'GRF.*COUNT', r'grfconfig.*size\(', r'grfconfig.*255', r'grfconfig.*0xFF']
+          rx = re.compile('|'.join(patterns), re.I)
+          lines = ['NewGRF limit audit (read-only)', 'Target: 512 active NewGRFs', '']
+          for root in roots:
+              for p in root.rglob('*'):
+                  if p.suffix not in {'.h', '.hpp', '.cpp', '.ini'}: continue
+                  try: text = p.read_text(encoding='utf-8', errors='replace')
+                  except OSError: continue
+                  for i, line in enumerate(text.splitlines(), 1):
+                      if rx.search(line):
+                          lines.append(f'{p}:{i}: {line[:300]}')
+          Path('newgrf-limit-audit.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('\n'.join(lines[:150]))
+          PYCODE
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: newgrf-limit-audit
+          path: newgrf-limit-audit.txt
